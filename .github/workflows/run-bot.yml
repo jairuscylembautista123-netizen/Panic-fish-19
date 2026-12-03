@@ -33,17 +33,20 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh repo clone lichess-bot-devs/lichess-bot bot -- --depth 1
-          mkdir -p bot/engines
+          mkdir -p bot/engines sf_tmp fsf_tmp
 
-          gh release download --repo official-stockfish/Stockfish --pattern "stockfish-ubuntu-x86-64-avx2.tar" -O sf.tar
-          mkdir -p sf_tmp
-          tar -xf sf.tar -C sf_tmp --strip-components=1
+          gh release download --repo official-stockfish/Stockfish -p "*ubuntu*x86*64*" -D sf_tmp
+          ARCHIVE=$(ls sf_tmp/*avx2* sf_tmp/*.tar* 2>/dev/null | head -n 1)
+          tar -xf "$ARCHIVE" -C sf_tmp
           find sf_tmp -type f -executable -name "stockfish*" -exec mv {} bot/engines/stockfish-19 \;
           chmod +x bot/engines/stockfish-19
-          rm -rf sf.tar sf_tmp
 
-          gh release download --repo fairy-stockfish/Fairy-Stockfish --pattern "fairy-stockfish-largeboard_x86-64" -O bot/engines/fairy-stockfish
+          gh release download --repo fairy-stockfish/Fairy-Stockfish -p "*largeboard*x86*64*" -D fsf_tmp
+          FSF_FILE=$(ls fsf_tmp/*largeboard_x86-64 fsf_tmp/*x86-64* 2>/dev/null | grep -v '\.exe$' | head -n 1)
+          mv "$FSF_FILE" bot/engines/fairy-stockfish
           chmod +x bot/engines/fairy-stockfish
+
+          rm -rf sf_tmp fsf_tmp
 
       - name: Install dependencies & configure
         env:
