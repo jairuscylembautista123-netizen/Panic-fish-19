@@ -9,7 +9,7 @@ import chess
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ENGINE_PATH = os.path.join(BASE_DIR, "stockfish-19")
 
-START_ELO = 0
+START_ELO = 3620
 PANIC_DROP = 400
 MIN_ELO = 0
 
