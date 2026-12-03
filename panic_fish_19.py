@@ -5,13 +5,40 @@ import random
 import subprocess
 import threading
 import chess
+import chess.variant
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-ENGINE_PATH = os.path.join(BASE_DIR, "stockfish-19")
+ENGINE_PATH = os.path.join(BASE_DIR, "fairy-stockfish")  # Change to match your exact binary filename
 
 START_ELO = 3620
 PANIC_DROP = 400
 MIN_ELO = 0
+
+
+def get_variant_board(variant_name, fen=None):
+    name = variant_name.lower().strip()
+    if name in ("chess", "standard", "fromposition", "chess960"):
+        board = chess.Board(fen) if fen else chess.Board()
+        if name == "chess960":
+            board.chess960 = True
+        return board
+
+    # Map UCI_Variant names to python-chess variant classes
+    variant_map = {
+        "crazyhouse": chess.variant.CrazyhouseBoard,
+        "antichess": chess.variant.AntichessBoard,
+        "atomic": chess.variant.AtomicBoard,
+        "horde": chess.variant.HordeBoard,
+        "kingofthehill": chess.variant.KingOfTheHillBoard,
+        "racingkings": chess.variant.RacingKingsBoard,
+        "3check": chess.variant.ThreeCheckBoard,
+        "threecheck": chess.variant.ThreeCheckBoard,
+    }
+    board_cls = variant_map.get(name)
+    if board_cls is None:
+        board_cls = chess.variant.find_variant(variant_name)
+    return board_cls(fen) if fen else board_cls()
+
 
 def forward_output(process):
     try:
@@ -23,6 +50,7 @@ def forward_output(process):
             sys.stdout.flush()
     except Exception:
         pass
+
 
 def main():
     process = subprocess.Popen(
@@ -37,8 +65,9 @@ def main():
     reader = threading.Thread(target=forward_output, args=(process,), daemon=True)
     reader.start()
 
-    board = chess.Board()
-    is_standard = True
+    current_variant = "chess"
+    board = get_variant_board(current_variant)
+    is_valid_board = True
     checks_against_me = 0
     current_elo = START_ELO
     last_applied_elo = None
@@ -49,46 +78,59 @@ def main():
             if not cmd:
                 continue
 
-            if cmd == "ucinewgame":
+            if cmd.startswith("setoption name UCI_Variant value "):
+                current_variant = cmd.split("value ", 1)[1].strip()
+                try:
+                    board = get_variant_board(current_variant)
+                    is_valid_board = True
+                except Exception:
+                    is_valid_board = False
+
+            elif cmd == "ucinewgame":
                 checks_against_me = 0
                 current_elo = START_ELO
                 last_applied_elo = None
+                try:
+                    board = get_variant_board(current_variant)
+                    is_valid_board = True
+                except Exception:
+                    is_valid_board = False
 
             elif cmd.startswith("position "):
-                is_standard = True
+                is_valid_board = True
                 checks_against_me = 0
                 if cmd.startswith("position startpos"):
-                    board = chess.Board()
-                    if "moves " in cmd:
-                        moves_list = cmd.split("moves ", 1)[1].strip().split()
-                        bot_color = chess.WHITE if len(moves_list) % 2 == 0 else chess.BLACK
-                        for m in moves_list:
-                            try:
+                    try:
+                        board = get_variant_board(current_variant)
+                        if "moves " in cmd:
+                            moves_list = cmd.split("moves ", 1)[1].strip().split()
+                            bot_color = chess.WHITE if len(moves_list) % 2 == 0 else chess.BLACK
+                            for m in moves_list:
                                 board.push_uci(m)
                                 if board.turn == bot_color and board.is_check():
                                     checks_against_me += 1
-                            except ValueError:
-                                is_standard = False
-                                break
+                    except Exception:
+                        is_valid_board = False
+
                 elif cmd.startswith("position fen "):
                     rest = cmd[len("position fen "):]
                     if " moves " in rest:
                         fen_part, moves_part = rest.split(" moves ", 1)
                         moves_list = moves_part.strip().split()
                         try:
-                            board = chess.Board(fen_part.strip())
+                            board = get_variant_board(current_variant, fen_part.strip())
                             bot_color = board.turn if len(moves_list) % 2 == 0 else not board.turn
                             for m in moves_list:
                                 board.push_uci(m)
                                 if board.turn == bot_color and board.is_check():
                                     checks_against_me += 1
-                        except ValueError:
-                            is_standard = False
+                        except Exception:
+                            is_valid_board = False
                     else:
                         try:
-                            board = chess.Board(rest.strip())
-                        except ValueError:
-                            is_standard = False
+                            board = get_variant_board(current_variant, rest.strip())
+                        except Exception:
+                            is_valid_board = False
 
                 current_elo = max(MIN_ELO, START_ELO - (checks_against_me * PANIC_DROP))
 
@@ -106,8 +148,8 @@ def main():
                     process.stdin.flush()
                     last_applied_elo = current_elo
 
-                # 20 ELO Meltdown mode (<= 400 Elo)
-                if is_standard and current_elo <= 400:
+                # 20 ELO Meltdown mode (<= 400)
+                if is_valid_board and current_elo <= 400:
                     legal_moves = list(board.legal_moves)
                     if legal_moves and random.random() < 0.75:
                         blunder = random.choice(legal_moves).uci()
@@ -129,8 +171,11 @@ def main():
     except (BrokenPipeError, KeyboardInterrupt):
         pass
     finally:
-        if process.poll() is None:
+        try:
             process.terminate()
+        except Exception:
+            pass
+
 
 if __name__ == "__main__":
     main()
