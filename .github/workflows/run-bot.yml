@@ -1,4 +1,4 @@
-name: Run StockFishV19
+name: Run Panic-Fish-19
 
 on:
   workflow_dispatch:
