@@ -32,7 +32,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git clone https://github.com --depth 1 bot
+          gh repo clone lichess-bot-devs/lichess-bot bot -- --depth 1
           mkdir -p bot/engines
 
           gh release download --repo official-stockfish/Stockfish --pattern "stockfish-ubuntu-x86-64-avx2.tar" -O sf.tar
