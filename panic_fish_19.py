@@ -9,20 +9,9 @@ import chess
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ENGINE_PATH = os.path.join(BASE_DIR, "stockfish-19")
 
-# --- STACKING PANIC-FISH SETTINGS ---
-START_ELO = 3190       # Starting strength before any checks
-PANIC_DROP = 400       # Drops -400 Elo EVERY time it gets put in check!
-MIN_ELO = 20           # Lowest possible ELO meltdown floor
-
-# --- MULTI-OPENING BOOK ---
-OPENING_BOOK = {
-    "": ["e2e4", "d2d4", "c2c4"],
-    "e2e4": ["c7c5", "e7e5", "c7c6"],
-    "e2e4 e7e5": ["g1f3"],
-    "e2e4 e7e5 g1f3 b8c6": ["f1b5", "f1c4"],
-    "d2d4": ["g8f6", "d7d5"],
-    "d2d4 d7d5": ["c2c4"],
-}
+START_ELO = 3190
+PANIC_DROP = 400
+MIN_ELO = 20
 
 def forward_output(process):
     try:
@@ -34,21 +23,6 @@ def forward_output(process):
             sys.stdout.flush()
     except Exception:
         pass
-
-def apply_panic_elo(process, current_elo):
-    if current_elo >= START_ELO:
-        # Full Stockfish 19 power
-        process.stdin.write("setoption name UCI_LimitStrength value false\n")
-        process.stdin.write("setoption name Skill Level value 20\n")
-    elif current_elo >= 1320:
-        # Standard Stockfish Elo weakening (3190 down to 1320)
-        process.stdin.write("setoption name UCI_LimitStrength value true\n")
-        process.stdin.write(f"setoption name UCI_Elo value {current_elo}\n")
-    else:
-        # Sub-1320 MELTDOWN MODE (920 -> 520 -> 120 -> 20 ELO!)
-        process.stdin.write("setoption name UCI_LimitStrength value false\n")
-        process.stdin.write("setoption name Skill Level value 0\n")
-    process.stdin.flush()
 
 def main():
     process = subprocess.Popen(
@@ -64,10 +38,10 @@ def main():
     reader.start()
 
     board = chess.Board()
-    current_moves = ""
     is_standard = True
-    check_count = 0
+    checks_against_me = 0
     current_elo = START_ELO
+    last_applied_elo = None
 
     try:
         for line in sys.stdin:
@@ -76,39 +50,38 @@ def main():
                 continue
 
             if cmd == "ucinewgame":
-                check_count = 0
+                checks_against_me = 0
                 current_elo = START_ELO
-                apply_panic_elo(process, current_elo)
+                last_applied_elo = None
 
             elif cmd.startswith("position "):
                 is_standard = True
-                check_count = 0
+                checks_against_me = 0
                 if cmd.startswith("position startpos"):
                     board = chess.Board()
                     if "moves " in cmd:
-                        current_moves = cmd.split("moves ", 1)[1].strip()
-                        for m in current_moves.split():
+                        moves_list = cmd.split("moves ", 1)[1].strip().split()
+                        bot_color = chess.WHITE if len(moves_list) % 2 == 0 else chess.BLACK
+                        for m in moves_list:
                             try:
                                 board.push_uci(m)
-                                # Count every time the opponent puts Panic-Fish in check!
-                                if board.is_check():
-                                    check_count += 1
+                                if board.turn == bot_color and board.is_check():
+                                    checks_against_me += 1
                             except ValueError:
                                 is_standard = False
                                 break
-                    else:
-                        current_moves = ""
                 elif cmd.startswith("position fen "):
-                    current_moves = None
                     rest = cmd[len("position fen "):]
                     if " moves " in rest:
                         fen_part, moves_part = rest.split(" moves ", 1)
+                        moves_list = moves_part.strip().split()
                         try:
                             board = chess.Board(fen_part.strip())
-                            for m in moves_part.strip().split():
+                            bot_color = board.turn if len(moves_list) % 2 == 0 else not board.turn
+                            for m in moves_list:
                                 board.push_uci(m)
-                                if board.is_check():
-                                    check_count += 1
+                                if board.turn == bot_color and board.is_check():
+                                    checks_against_me += 1
                         except ValueError:
                             is_standard = False
                     else:
@@ -117,21 +90,23 @@ def main():
                         except ValueError:
                             is_standard = False
 
-                # Note: divide by 2 if you only want checks AGAINST Panic-Fish, 
-                # or keep every check in the game for maximum chaos!
-                current_elo = max(MIN_ELO, START_ELO - (check_count * PANIC_DROP))
+                current_elo = max(MIN_ELO, START_ELO - (checks_against_me * PANIC_DROP))
 
             elif cmd.startswith("go "):
-                # Only use opening book if Panic-Fish hasn't panicked yet!
-                if check_count == 0 and current_moves in OPENING_BOOK:
-                    chosen_move = random.choice(OPENING_BOOK[current_moves])
-                    sys.stdout.write(f"bestmove {chosen_move}\n")
-                    sys.stdout.flush()
-                    continue
+                if current_elo != last_applied_elo:
+                    if current_elo >= START_ELO:
+                        process.stdin.write("setoption name UCI_LimitStrength value false\n")
+                        process.stdin.write("setoption name Skill Level value 20\n")
+                    elif current_elo >= 1320:
+                        process.stdin.write("setoption name UCI_LimitStrength value true\n")
+                        process.stdin.write(f"setoption name UCI_Elo value {current_elo}\n")
+                    else:
+                        process.stdin.write("setoption name UCI_LimitStrength value false\n")
+                        process.stdin.write("setoption name Skill Level value 0\n")
+                    process.stdin.flush()
+                    last_applied_elo = current_elo
 
-                apply_panic_elo(process, current_elo)
-
-                # Total 20 ELO Meltdown: play random legal moves or depth 1!
+                # 20 ELO Meltdown mode (<= 400 Elo)
                 if is_standard and current_elo <= 400:
                     legal_moves = list(board.legal_moves)
                     if legal_moves and random.random() < 0.75:
