@@ -35,14 +35,14 @@ jobs:
           gh repo clone lichess-bot-devs/lichess-bot bot -- --depth 1
           mkdir -p bot/engines sf_tmp fsf_tmp
 
-          gh release download --repo official-stockfish/Stockfish -p "*ubuntu*x86*64*" -D sf_tmp
-          ARCHIVE=$(ls sf_tmp/*avx2* sf_tmp/*.tar* 2>/dev/null | head -n 1)
+          gh release download --repo official-stockfish/Stockfish -D sf_tmp
+          ARCHIVE=$(ls sf_tmp/*ubuntu*avx2* sf_tmp/*linux*avx2* sf_tmp/*ubuntu*x86* sf_tmp/*linux*x86* 2>/dev/null | head -n 1)
           tar -xf "$ARCHIVE" -C sf_tmp
           find sf_tmp -type f -executable -name "stockfish*" -exec mv {} bot/engines/stockfish-19 \;
           chmod +x bot/engines/stockfish-19
 
-          gh release download --repo fairy-stockfish/Fairy-Stockfish -p "*largeboard*x86*64*" -D fsf_tmp
-          FSF_FILE=$(ls fsf_tmp/*largeboard_x86-64 fsf_tmp/*x86-64* 2>/dev/null | grep -v '\.exe$' | head -n 1)
+          gh release download --repo fairy-stockfish/Fairy-Stockfish -D fsf_tmp
+          FSF_FILE=$(ls fsf_tmp/*largeboard*x86* fsf_tmp/*x86-64* 2>/dev/null | grep -viE '\.(exe|zip|tar|gz|dmg)$' | head -n 1)
           mv "$FSF_FILE" bot/engines/fairy-stockfish
           chmod +x bot/engines/fairy-stockfish
 
