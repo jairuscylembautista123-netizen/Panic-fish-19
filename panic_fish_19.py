@@ -2,9 +2,22 @@
 import os
 import sys
 import subprocess
+import threading
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ENGINE_PATH = os.path.join(BASE_DIR, "stockfish-19")
+
+
+def forward_output(process):
+    try:
+        for line in process.stdout:
+            if line.startswith("id name "):
+                sys.stdout.write("id name Panic-Fish-19\n")
+            else:
+                sys.stdout.write(line)
+            sys.stdout.flush()
+    except Exception:
+        pass
 
 
 def main():
@@ -17,31 +30,16 @@ def main():
         bufsize=1,
     )
 
+    reader = threading.Thread(target=forward_output, args=(process,), daemon=True)
+    reader.start()
+
     try:
         for line in sys.stdin:
             cmd = line.strip()
             if not cmd:
                 continue
-
-            if cmd == "uci":
-                process.stdin.write("uci\n")
-                process.stdin.flush()
-                while True:
-                    out = process.stdout.readline()
-                    if not out:
-                        break
-                    if out.startswith("id name "):
-                        sys.stdout.write("id name Panic-Fish-19\n")
-                    else:
-                        sys.stdout.write(out)
-                    sys.stdout.flush()
-                    if out.strip() == "uciok":
-                        break
-                continue
-
             process.stdin.write(line)
             process.stdin.flush()
-
             if cmd == "quit":
                 break
     except (BrokenPipeError, KeyboardInterrupt):
