@@ -3,7 +3,7 @@ name: Run Panic-Fish-19
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 */6 * * *' # Runs at 0 minutes past the hour, every 6 hours
+    - cron: '0 */6 * * *'
 
 concurrency:
   group: panic-fish-19-bot
@@ -24,9 +24,9 @@ jobs:
       - name: Upgrade account to BOT
         env:
           LICHESS_TOKEN: ${{ secrets.LICHESS_TOKEN }}
+          UPGRADE_PATH: /api/bot/account/upgrade
         run: |
-          curl -s -X POST "https://lichess.org" \
-            -H "Authorization: Bearer $LICHESS_TOKEN"
+          curl -i -X POST "https://lichess.org$UPGRADE_PATH" -H "Authorization: Bearer $LICHESS_TOKEN"
 
       - name: Download lichess-bot, Stockfish 19 & Fairy-Stockfish
         env:
@@ -195,4 +195,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
+          sleep 10
           gh workflow run run-bot.yml --repo ${{ github.repository }}
