@@ -6,7 +6,7 @@ on:
     - cron: '0 */6 * * *'
 
 concurrency:
-  group: stockfishv19-bot
+  group: panic-fish-19-bot
   cancel-in-progress: false
 
 jobs:
@@ -14,35 +14,35 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 345
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
-          python-version: '3.11'
+          python-version: '3.12'
 
       - name: Upgrade account to BOT
         env:
           LICHESS_TOKEN: ${{ secrets.LICHESS_TOKEN }}
         run: |
           curl -s -X POST "https://lichess.org" \
-            -H "Authorization: Bearer $LICHESS_TOKEN"
+          -H "Authorization: Bearer $LICHESS_TOKEN"
 
       - name: Download lichess-bot, Stockfish 19 & Fairy-Stockfish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh repo clone lichess-bot-devs/lichess-bot bot -- --depth 1
+          git clone https://github.com --depth 1 bot
           mkdir -p bot/engines
 
-          gh release download --repo official-stockfish/Stockfish --pattern "*linux-x86-64*" -O sf.tar.gz
+          gh release download --repo official-stockfish/Stockfish --pattern "stockfish-ubuntu-x86-64-avx2.tar" -O sf.tar
           mkdir -p sf_tmp
-          tar -xzf sf.tar.gz -C sf_tmp --strip-components=1
+          tar -xf sf.tar -C sf_tmp --strip-components=1
           find sf_tmp -type f -executable -name "stockfish*" -exec mv {} bot/engines/stockfish-19 \;
           chmod +x bot/engines/stockfish-19
-          rm -rf sf.tar.gz sf_tmp
+          rm -rf sf.tar sf_tmp
 
-          gh release download --repo fairy-stockfish/Fairy-Stockfish --pattern "fairy-stockfish-largeboard_x86-64*" -O bot/engines/fairy-stockfish
+          gh release download --repo fairy-stockfish/Fairy-Stockfish --pattern "fairy-stockfish-largeboard_x86-64" -O bot/engines/fairy-stockfish
           chmod +x bot/engines/fairy-stockfish
 
       - name: Install dependencies & configure
@@ -92,7 +92,7 @@ jobs:
               offer_draw_for_zero: false
               offer_draw_moves: 15
               offer_draw_pieces: 10
-            silence_stderr: false
+              silence_stderr: false
 
           engine_overrides:
             antichess:
@@ -181,7 +181,7 @@ jobs:
             delay: 3
           EOF
 
-      - name: Start StockFishV19
+      - name: Start Panic-Fish-19
         continue-on-error: true
         run: |
           cd bot
@@ -192,4 +192,4 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
-          gh workflow run "Run StockFishV19" --repo ${{ github.repository }}
+          gh workflow run "Run Panic-Fish-19" --repo ${{ github.repository }}
