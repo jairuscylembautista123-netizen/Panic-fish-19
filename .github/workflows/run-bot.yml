@@ -82,10 +82,7 @@ jobs:
               lichess_cloud_analysis:
                 enabled: false
               lichess_opening_explorer:
-                enabled: true
-                source: "lichess"
-                sort: "winrate"
-                min_games: 10
+                enabled: false
               online_egtb:
                 enabled: false
             draw_or_resign:
@@ -166,11 +163,10 @@ jobs:
 
           matchmaking:
             allow_matchmaking: true
-            allow_during_games: false
+            allow_during_games: true
             challenge_variant: "standard"
             challenge_timeout: 1
             challenge_initial_time:
-              - 60
               - 180
               - 300
               - 600
@@ -180,8 +176,8 @@ jobs:
               - 3
               - 5
             challenge_mode: "rated"
-            challenge_filter: "coarse"
-            delay: 3
+            challenge_filter: "none"
+            delay: 1
           EOF
 
       - name: Start Panic-Fish-19
