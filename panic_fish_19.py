@@ -1,117 +1,195 @@
-import sys
-import random
-import chess
-import chess.engine
+name: Run Panic-Fish-19
 
-STOCKFISH_PATH = "./engines/stockfish-19"
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 */6 * * *'
 
-def main():
-    engine = chess.engine.SimpleEngine.popen_uci(STOCKFISH_PATH)
-    board = chess.Board()
-    current_elo = 3650
-    checks_taken = 0
-    last_checked_ply = -1
+concurrency:
+  group: panic-fish-19-bot
+  cancel-in-progress: false
 
-    for line in sys.stdin:
-        cmd = line.strip()
-        if not cmd:
-            continue
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@v6
 
-        if cmd == "uci":
-            print("id name Panic-Fish 19")
-            print("id author Jairus")
-            print("option name Hash type spin default 512 min 1 max 33554432")
-            print("option name Threads type spin default 4 min 1 max 1024")
-            print("option name Move Overhead type spin default 100 min 0 max 5000")
-            print("option name Ponder type check default false")
-            print("uciok", flush=True)
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
 
-        elif cmd.startswith("setoption"):
-            parts = cmd.split()
-            if "name" in parts and "value" in parts:
-                n_idx = parts.index("name") + 1
-                v_idx = parts.index("value")
-                opt_name = " ".join(parts[n_idx:v_idx])
-                opt_val = " ".join(parts[v_idx + 1:])
-                if opt_name in ["Hash", "Threads", "Move Overhead"]:
-                    engine.configure({opt_name: int(opt_val)})
+      - name: Upgrade account to BOT
+        env:
+          LICHESS_TOKEN: ${{ secrets.LICHESS_TOKEN }}
+        run: |
+          curl -s -X POST "https://lichess.org" \
+          -H "Authorization: Bearer $LICHESS_TOKEN"
 
-        elif cmd == "isready":
-            print("readyok", flush=True)
+      - name: Download lichess-bot, Stockfish 19 & Fairy-Stockfish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh repo clone lichess-bot-devs/lichess-bot bot -- --depth 1
+          mkdir -p bot/engines
 
-        elif cmd == "ucinewgame":
-            board.reset()
-            current_elo = 3650
-            checks_taken = 0
-            last_checked_ply = -1
-            engine.configure({"UCI_LimitStrength": False})
+          gh release download --repo official-stockfish/Stockfish --pattern "stockfish-ubuntu-x86-64-avx2.tar" -O sf.tar
+          mkdir -p sf_tmp
+          tar -xf sf.tar -C sf_tmp --strip-components=1
+          find sf_tmp -type f -executable -name "stockfish*" -exec mv {} bot/engines/stockfish-19 \;
+          chmod +x bot/engines/stockfish-19
+          rm -rf sf.tar sf_tmp
 
-        elif cmd.startswith("position"):
-            tokens = cmd.split()
-            if "startpos" in tokens:
-                board.reset()
-                moves_idx = tokens.index("moves") + 1 if "moves" in tokens else len(tokens)
-            elif "fen" in tokens:
-                fen_idx = tokens.index("fen") + 1
-                moves_idx = tokens.index("moves") + 1 if "moves" in tokens else len(tokens)
-                fen = " ".join(tokens[fen_idx:moves_idx - (1 if "moves" in tokens else 0)])
-                board.set_fen(fen)
-            else:
-                moves_idx = len(tokens)
+          gh release download --repo fairy-stockfish/Fairy-Stockfish --pattern "fairy-stockfish-largeboard_x86-64" -O bot/engines/fairy-stockfish
+          chmod +x bot/engines/fairy-stockfish
 
-            for m in tokens[moves_idx:]:
-                board.push_uci(m)
+      - name: Install dependencies & configure
+        env:
+          LICHESS_TOKEN: ${{ secrets.LICHESS_TOKEN }}
+        run: |
+          cd bot
+          cp ../panic_fish_19.py engines/panic_fish_19.py
+          chmod +x engines/panic_fish_19.py
+          pip install -r requirements.txt chess
+          cat << EOF > config.yml
+          token: "$LICHESS_TOKEN"
+          url: "https://lichess.org"
 
-            if board.is_check() and board.ply() != last_checked_ply:
-                checks_taken += 1
-                current_elo -= 300
-                last_checked_ply = board.ply()
+          engine:
+            dir: "./engines/"
+            name: "panic_fish_19.py"
+            interpreter: "python"
+            working_dir: ""
+            protocol: "uci"
+            ponder: false
+            uci_options:
+              Move Overhead: 100
+              Threads: 4
+              Hash: 712
+            go_commands:
+              movetime: 3000
+            polyglot:
+              enabled: false
+            online_moves:
+              max_out_of_book_moves: 99
+              max_retries: 2
+              max_depth: 9999
+              lichess_cloud_analysis:
+                enabled: false
+              lichess_opening_explorer:
+                enabled: true
+                source: "lichess"
+                sort: "winrate"
+                min_games: 10
+              online_egtb:
+                enabled: false
+            draw_or_resign:
+              resign_enabled: false
+              offer_draw_enabled: false
+              offer_draw_score: 0
+              offer_draw_for_zero: false
+              offer_draw_moves: 15
+              offer_draw_pieces: 10
+              silence_stderr: false
 
-        elif cmd.startswith("go"):
-            legal_moves = list(board.legal_moves)
-            if not legal_moves:
-                print("bestmove 0000", flush=True)
-                continue
+          engine_overrides:
+            antichess:
+              name: "fairy-stockfish"
+            atomic:
+              name: "fairy-stockfish"
+            crazyhouse:
+              name: "fairy-stockfish"
+            horde:
+              name: "fairy-stockfish"
+            kingOfTheHill:
+              name: "fairy-stockfish"
+            racingKings:
+              name: "fairy-stockfish"
+            threeCheck:
+              name: "fairy-stockfish"
 
-            if current_elo >= 3200:
-                engine.configure({"UCI_LimitStrength": False})
-                res = engine.play(board, chess.engine.Limit(time=0.2))
-                best = res.move
+          abort_time: 30
+          fake_think_time: false
+          rate_limiting_delay: 0
+          move_overhead: 30
+          max_takebacks_accepted: 0
+          quit_after_all_games_finish: false
 
-            elif current_elo >= 1320:
-                engine.configure({"UCI_LimitStrength": True, "UCI_Elo": current_elo})
-                res = engine.play(board, chess.engine.Limit(time=0.15))
-                best = res.move
+          challenge:
+            concurrency: 5
+            sort_by: "best"
+            preference: "human"
+            accept_bot: true
+            only_bot: false
+            max_increment: 180
+            min_increment: 0
+            max_base: 315360000
+            min_base: 60
+            max_days: 14
+            min_days: 1
+            variants:
+              - standard
+              - chess960
+              - fromPosition
+              - antichess
+              - atomic
+              - crazyhouse
+              - horde
+              - kingOfTheHill
+              - racingKings
+              - threeCheck
+            time_controls:
+              - bullet
+              - blitz
+              - rapid
+              - classical
+            modes:
+              - casual
+              - rated
+            bullet_requires_increment: false
+            min_rating: 0
+            max_rating: 9999
+            allow_provisional: true
+            max_simultaneous_games_per_user: 2
+            games_reserved_for_humans: 0
 
-            elif current_elo > 0:
-                blunder_chance = 1.0 - (current_elo / 1320.0)
-                if random.random() < blunder_chance:
-                    best = random.choice(legal_moves)
-                else:
-                    engine.configure({"UCI_LimitStrength": True, "UCI_Elo": 1320})
-                    res = engine.play(board, chess.engine.Limit(depth=1))
-                    best = res.move
+          greeting:
+            hello: "hi."
+            goodbye: "gg."
+            hello_spectators: "hi."
+            goodbye_spectators: "cool."
 
-            else:
-                engine.configure({"UCI_LimitStrength": False})
-                worst_move = legal_moves[0]
-                worst_score = -float("inf")
-                for move in legal_moves:
-                    board.push(move)
-                    info = engine.analyse(board, chess.engine.Limit(depth=3))
-                    score = info["score"].relative.score(mate_score=10000)
-                    board.pop()
-                    if score is not None and score > worst_score:
-                        worst_score = score
-                        worst_move = move
-                best = worst_move
+          matchmaking:
+            allow_matchmaking: true
+            allow_during_games: false
+            challenge_variant: "standard"
+            challenge_timeout: 1
+            challenge_initial_time:
+              - 60
+              - 180
+              - 300
+              - 600
+            challenge_increment:
+              - 0
+              - 2
+              - 3
+              - 5
+            challenge_mode: "rated"
+            challenge_filter: "coarse"
+            delay: 3
+          EOF
 
-            print(f"info string Checks: {checks_taken} | Current ELO: {current_elo}", flush=True)
-            print(f"bestmove {best.uci()}", flush=True)
+      - name: Start Panic-Fish-19
+        continue-on-error: true
+        run: |
+          cd bot
+          timeout -s INT 330m python lichess-bot.py || true
 
-        elif cmd == "quit":
-            engine.quit()
-            break
-
-if __name__ == "__main__":
-    main()
+      - name: Trigger next workflow run
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          gh workflow run "Run Panic-Fish-19" --repo ${{ github.repository }}
