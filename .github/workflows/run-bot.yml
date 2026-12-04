@@ -19,7 +19,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
-          python-version: '3.12'
+          python-version: '3.14'
 
       - name: Upgrade account to BOT
         env:
@@ -68,9 +68,9 @@ jobs:
             protocol: "uci"
             ponder: false
             uci_options:
-              Move Overhead: 100
-              Threads: 4
-              Hash: 712
+              Move Overhead: 50
+              Threads: 8
+              Hash: 512
             go_commands:
               movetime: 3000
             polyglot:
@@ -113,7 +113,7 @@ jobs:
           abort_time: 30
           fake_think_time: false
           rate_limiting_delay: 0
-          move_overhead: 30
+          move_overhead: 450
           max_takebacks_accepted: 0
           quit_after_all_games_finish: false
 
